@@ -1,4 +1,4 @@
-name: MedFlow V9.1 Cloud Auto Worker (Deno + PO Token Anti-Bot + Groq Whisper)
+name: MedFlow V16.5 Cloud Auto Worker (Turbo Cache + Warm Standby + PO Token + Groq)
 
 on:
   repository_dispatch:
@@ -10,7 +10,7 @@ on:
         required: false
         default: 'manual'
   schedule:
-    # Tu dong quet hang doi moi 30 phut (de Repo Worker la Public = MIEN PHI KHONG GIOI HAN PHUT CHAY!)
+    # Tu dong quet hang doi moi 30 phut (Repo Public = 0d KHONG GIOI HAN PHUT CHAY!)
     - cron: '*/30 * * * *'
 
 permissions:
@@ -44,27 +44,55 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install ffmpeg, latest yt-dlp, PO Token plugin & transcript API
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg
-          python -m pip install --upgrade pip
-          pip install --upgrade yt-dlp requests youtube-transcript-api bgutil-ytdlp-pot-provider curl_cffi
+      - name: Cache Python venv & bgutil PO Token compiled build (0d Turbo Boot ~10-15s)
+        id: mf-turbo-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/medflow-venv
+            ~/.cache/medflow-bgutil-pot
+            ~/.cache/pip
+          key: mf-v165-linux-py311-node20-v1
+          restore-keys: |
+            mf-v165-linux-py311-node20-
 
-      - name: Start bgutil PO Token HTTP Provider Sidecar (Anti-Bot)
+      - name: Fast Ensure ffmpeg & Python yt-dlp environment
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ffmpeg
+          fi
+          if [ ! -x "$HOME/.cache/medflow-venv/bin/python" ]; then
+            python -m venv "$HOME/.cache/medflow-venv"
+            "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary yt-dlp requests youtube-transcript-api bgutil-ytdlp-pot-provider curl_cffi
+          else
+            # Cap nhat cuc nhanh yt-dlp tu wheel cache (mat ~2s)
+            "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary --upgrade yt-dlp || true
+          fi
+
+      - name: Start bgutil PO Token HTTP Provider Sidecar (Cached 1-second launch)
         run: |
           set +e
-          git clone --single-branch --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git /tmp/bgutil-pot
-          if [ -d /tmp/bgutil-pot/server ]; then
-            cd /tmp/bgutil-pot/server
-            npm ci --silent && npx tsc
+          POT_DIR="$HOME/.cache/medflow-bgutil-pot"
+          if [ ! -f "$POT_DIR/server/build/main.js" ]; then
+            rm -rf "$POT_DIR"
+            git clone --single-branch --depth 1 https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git "$POT_DIR"
+            if [ -d "$POT_DIR/server" ]; then
+              cd "$POT_DIR/server"
+              npm ci --silent && npx tsc
+            fi
+          fi
+          if [ -f "$POT_DIR/server/build/main.js" ]; then
+            cd "$POT_DIR/server"
             nohup node build/main.js > /tmp/bgutil_pot.log 2>&1 &
-            sleep 3
-            curl -sf http://127.0.0.1:4416/ping && echo "PO Token Sidecar ONLINE on :4416" || echo "PO Token Sidecar fallback mode"
+            for _ in 1 2 3 4 5; do
+              curl -sf http://127.0.0.1:4416/ping && echo "PO Token Sidecar ONLINE on :4416 (TURBO)" && break
+              sleep 1
+            done
           fi
           exit 0
 
-      - name: Run MedFlow V9.1 Cloud Auto Worker
+      - name: Run MedFlow V16.5 Cloud Auto Worker (Warm Standby 3p + Parallel AI)
         env:
           GAS_EXEC_URL: ${{ secrets.GAS_EXEC_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -75,7 +103,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           POT_SERVER_URL: 'http://127.0.0.1:4416'
-          CLOUD_PACING_SEC: '2.5'
+          CLOUD_PACING_SEC: '1.2'
+          CLOUD_WARM_STANDBY_SEC: '180'
           CLOUD_MAX_RUNTIME_SEC: '2700'
         run: |
-          python cloud_worker/medflow_cloud_worker.py
+          "$HOME/.cache/medflow-venv/bin/python" cloud_worker/medflow_cloud_worker.py
