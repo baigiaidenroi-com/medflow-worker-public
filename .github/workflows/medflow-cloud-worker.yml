@@ -1,4 +1,4 @@
-name: MedFlow V16.5 Cloud Auto Worker (Turbo Cache + Warm Standby + PO Token + Groq)
+name: MedFlow V16.6 Cloud Auto Worker (Fix PATH + 2x Parallel DL + Turbo Cache + Warm Standby)
 
 on:
   repository_dispatch:
@@ -103,8 +103,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           POT_SERVER_URL: 'http://127.0.0.1:4416'
-          CLOUD_PACING_SEC: '1.2'
+          CLOUD_PACING_SEC: '1.0'
+          CLOUD_PARALLEL_DL: '2'
           CLOUD_WARM_STANDBY_SEC: '180'
           CLOUD_MAX_RUNTIME_SEC: '2700'
         run: |
+          export PATH="$HOME/.cache/medflow-venv/bin:$PATH"
+          echo "[BOOT] yt-dlp=$(which yt-dlp || echo module) | ver=$("$HOME/.cache/medflow-venv/bin/python" -m yt_dlp --version 2>/dev/null || echo err)"
           "$HOME/.cache/medflow-venv/bin/python" cloud_worker/medflow_cloud_worker.py
