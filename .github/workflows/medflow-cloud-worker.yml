@@ -1,4 +1,4 @@
-name: MedFlow V16.6 Cloud Auto Worker (Fix PATH + 2x Parallel DL + Turbo Cache + Warm Standby)
+name: MedFlow V17.6 Cloud Auto Worker (Video 2x + Overnight 100 PDF/Topics + Weekly PubMed/BYT Watchdog)
 
 on:
   repository_dispatch:
@@ -52,8 +52,9 @@ jobs:
             ~/.cache/medflow-venv
             ~/.cache/medflow-bgutil-pot
             ~/.cache/pip
-          key: mf-v165-linux-py311-node20-v1
+          key: mf-v172-linux-py311-node20-pymupdf-v1
           restore-keys: |
+            mf-v172-linux-py311-node20-
             mf-v165-linux-py311-node20-
 
       - name: Fast Ensure ffmpeg & Python yt-dlp environment
@@ -64,9 +65,9 @@ jobs:
           fi
           if [ ! -x "$HOME/.cache/medflow-venv/bin/python" ]; then
             python -m venv "$HOME/.cache/medflow-venv"
-            "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary yt-dlp requests youtube-transcript-api bgutil-ytdlp-pot-provider curl_cffi
+            "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary yt-dlp requests youtube-transcript-api bgutil-ytdlp-pot-provider curl_cffi pymupdf
           else
-            # Cap nhat cuc nhanh yt-dlp tu wheel cache (mat ~2s)
+            "$HOME/.cache/medflow-venv/bin/python" -c "import fitz" 2>/dev/null || "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary pymupdf
             "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary --upgrade yt-dlp || true
           fi
 
