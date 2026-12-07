@@ -1,28 +1,27 @@
-name: MedFlow V17.6 Cloud Auto Worker (Video 2x + Overnight 100 PDF/Topics + Weekly PubMed/BYT Watchdog)
+name: MedFlow V18.0 Video Worker (Strict FIFO • 3x Video DL + Groq Whisper + 6x AI 11K)
 
 on:
   repository_dispatch:
-    types: [medflow-wake-worker]
+    types: [medflow-wake-worker, medflow-wake-video]
   workflow_dispatch:
     inputs:
       trigger_reason:
-        description: 'Ly do kich hoat Cloud Worker'
+        description: 'Ly do kich hoat Video Worker'
         required: false
-        default: 'manual'
+        default: 'manual_video'
   schedule:
-    # Tu dong quet hang doi moi 30 phut (Repo Public = 0d KHONG GIOI HAN PHUT CHAY!)
-    - cron: '*/30 * * * *'
+    - cron: '*/10 * * * *'
 
 permissions:
   contents: read
   actions: write
 
 concurrency:
-  group: medflow-cloud-worker-singleton
+  group: medflow-video-worker-singleton
   cancel-in-progress: false
 
 jobs:
-  run-cloud-worker:
+  run-video-worker:
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
@@ -44,18 +43,17 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Cache Python venv & bgutil PO Token compiled build (0d Turbo Boot ~10-15s)
-        id: mf-turbo-cache
+      - name: Cache Python venv & bgutil PO Token (Turbo Boot ~15s)
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/medflow-venv
             ~/.cache/medflow-bgutil-pot
             ~/.cache/pip
-          key: mf-v172-linux-py311-node20-pymupdf-v1
+          key: mf-v180-linux-py311-node20-pymupdf-v1
           restore-keys: |
+            mf-v180-linux-py311-node20-
             mf-v172-linux-py311-node20-
-            mf-v165-linux-py311-node20-
 
       - name: Fast Ensure ffmpeg & Python yt-dlp environment
         run: |
@@ -67,11 +65,10 @@ jobs:
             python -m venv "$HOME/.cache/medflow-venv"
             "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary yt-dlp requests youtube-transcript-api bgutil-ytdlp-pot-provider curl_cffi pymupdf
           else
-            "$HOME/.cache/medflow-venv/bin/python" -c "import fitz" 2>/dev/null || "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary pymupdf
             "$HOME/.cache/medflow-venv/bin/pip" install --quiet --prefer-binary --upgrade yt-dlp || true
           fi
 
-      - name: Start bgutil PO Token HTTP Provider Sidecar (Cached 1-second launch)
+      - name: Start bgutil PO Token HTTP Provider Sidecar
         run: |
           set +e
           POT_DIR="$HOME/.cache/medflow-bgutil-pot"
@@ -87,14 +84,15 @@ jobs:
             cd "$POT_DIR/server"
             nohup node build/main.js > /tmp/bgutil_pot.log 2>&1 &
             for _ in 1 2 3 4 5; do
-              curl -sf http://127.0.0.1:4416/ping && echo "PO Token Sidecar ONLINE on :4416 (TURBO)" && break
+              curl -sf http://127.0.0.1:4416/ping && echo "PO Token Sidecar ONLINE on :4416" && break
               sleep 1
             done
           fi
           exit 0
 
-      - name: Run MedFlow V16.5 Cloud Auto Worker (Warm Standby 3p + Parallel AI)
+      - name: Run MedFlow V18.0 Video Auto Worker (Strict FIFO • 3x Parallel)
         env:
+          WORKER_SCOPE: 'VIDEO'
           GAS_EXEC_URL: ${{ secrets.GAS_EXEC_URL }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           APP_SECRET: ${{ secrets.APP_SECRET }}
@@ -104,11 +102,10 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           POT_SERVER_URL: 'http://127.0.0.1:4416'
-          CLOUD_PACING_SEC: '1.0'
-          CLOUD_PARALLEL_DL: '2'
+          CLOUD_PACING_SEC: '0.4'
+          CLOUD_PARALLEL_DL: '3'
           CLOUD_WARM_STANDBY_SEC: '180'
           CLOUD_MAX_RUNTIME_SEC: '2700'
         run: |
           export PATH="$HOME/.cache/medflow-venv/bin:$PATH"
-          echo "[BOOT] yt-dlp=$(which yt-dlp || echo module) | ver=$("$HOME/.cache/medflow-venv/bin/python" -m yt_dlp --version 2>/dev/null || echo err)"
           "$HOME/.cache/medflow-venv/bin/python" cloud_worker/medflow_cloud_worker.py
